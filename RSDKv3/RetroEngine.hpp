@@ -369,7 +369,7 @@ enum RetroBytecodeFormat {
 #elif RETRO_PLATFORM == RETRO_iOS
 #include <SDL2/SDL.h>
 #include <vorbis/vorbisfile.h>
-#include <Theora/theora.h>
+#include <theora/theora.h>
 #include "theoraplay.h"
 
 #include "cocoaHelpers.hpp"

@@ -1,3 +1,20 @@
+# RSDKv3 for iOS (moddable)
+
+An iPhone/iPad port of the RSDKv3 decompilation (Sonic CD) with the mod loader turned on and an on-device mod manager.
+GitHub Actions builds an **unsigned IPA** on every push to `main` (Actions tab, artifact `RSDKv3-iOS-unsigned-ipa`); tags named `ios-v*` publish a release.
+
+* Install the IPA with SideStore, AltStore, Sideloadly or TrollStore.
+* Open the app once, then use the Files app: **On My iPhone > RSDKv3**.
+* Copy in **Data.rsdk** from your own copy of Sonic CD. No game data is included.
+* Put mods in the **mods** folder (one folder per mod, each with a `mod.ini`). Open the app and tap **Mods** to turn them on or off.
+* Script mods also need the `Scripts` folder from [RSDKv3-Script-Decompilation](https://github.com/RSDKModding/RSDKv3-Script-Decompilation) next to Data.rsdk.
+* `settings.ini`, saves and `log.txt` live in the same folder. Set `DevMenu=true` in settings.ini for the dev menu.
+* File names are matched case-insensitively, so mods made on Windows work.
+
+iOS port files: `platforms/iOS.cmake`, `dependencies/ios/iOSHelpers.mm`, `.github/workflows/build-ios.yml`.
+
+---
+
 ![](header.png?raw=true)
 
 A complete decompilation of Retro Engine v3.

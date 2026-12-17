@@ -54,6 +54,12 @@ int main(int argc, char *argv[])
     parseArguments(argc, argv);
 #endif
 
+#if RETRO_PLATFORM == RETRO_iOS
+    // iOS: move into Documents, check for Data.rsdk and let the player manage mods before the engine starts
+    if (!iOS_PrepareLaunch())
+        return 0;
+#endif
+
     Engine.Init();
     Engine.Run();
 
