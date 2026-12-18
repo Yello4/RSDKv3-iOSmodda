@@ -26,10 +26,18 @@ Games/<Game Name>/
 ```
 Games never share saves, settings or mods. Set `DevMenu=true` in a game's settings.ini for the dev menu. File names are matched case-insensitively, so mods made on Windows work.
 
+### Launcher music
+The library can loop your own background music; **no music is included** (use a track you own).
+
+* Tap the **♪** button (top left of the library): **Choose Music** (pick a file from Files; it's copied into `Launcher/`), **Music** on/off, **Volume**, **Remove Music**.
+* Or put one audio file in **On My iPhone > RSDKv3 > Launcher** yourself (the folder is made on first run): `.ogg`, `.mp3`, `.m4a` or `.wav`, e.g. `Main Menu.ogg`. A file named `music.ogg` / `music.mp3` / `music.m4a` wins if there are several; otherwise the first one alphabetically plays.
+* Ogg Vorbis is stream-decoded with the engine's own libvorbis (AVAudioPlayer can't play Ogg); other formats are streamed with AVAudioFile. Long tracks (15 min / 30 MB) are read a few buffers at a time, never fully decoded in memory. Ogg files with `LOOPSTART` / `LOOPLENGTH` tags loop between those points.
+* The music plays only in the library: it is stopped and released before the engine starts (the engine uses SDL audio). The silent switch mutes it.
+
 ### Switching games
 The engine runs one data pack per process, so there is no in-game "switch game" button. To go back to the library, close the app from the app switcher (swipe it up) and open it again.
 
-iOS port files: `platforms/iOS.cmake`, `dependencies/ios/iOSHelpers.mm` (launch flow, per-game paths, mod config), `dependencies/ios/GameLibrary.mm` (library UI), `.github/workflows/build-ios.yml`.
+iOS port files: `platforms/iOS.cmake`, `dependencies/ios/iOSHelpers.mm` (launch flow, per-game paths, mod config), `dependencies/ios/GameLibrary.mm` (library UI), `dependencies/ios/LauncherMusic.mm` (launcher music), `.github/workflows/build-ios.yml`.
 
 ---
 

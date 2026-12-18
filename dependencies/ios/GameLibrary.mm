@@ -13,6 +13,9 @@
 // (exactly what SDL's own UIKit message boxes do) until a game is picked, then hides the window and returns, and the
 // engine boots with that game's folder. Going back to the library mid-game is not supported (the engine keeps global
 // state for one data pack per process): close the app from the app switcher and open it again.
+//
+// Optional background music (LauncherMusic.mm) loops the audio file in Documents/Launcher while the library is up and is
+// stopped and released before the engine starts.
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -27,6 +30,7 @@
 #include <vector>
 
 #include "iOSLauncher.hpp"
+#include "LauncherMusic.h"
 
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
@@ -1099,10 +1103,15 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
     UIBarButtonItem *add  = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(addGame)];
     UIBarButtonItem *ref  = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(reloadGames)];
     self.navigationItem.rightBarButtonItems = @[ add, ref ];
-    self.navigationItem.leftBarButtonItem   = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"questionmark.circle"]
-                                                                             style:UIBarButtonItemStylePlain
-                                                                            target:self
-                                                                            action:@selector(showHelp)];
+    UIBarButtonItem *help = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"questionmark.circle"]
+                                                             style:UIBarButtonItemStylePlain
+                                                            target:self
+                                                            action:@selector(showHelp)];
+    UIBarButtonItem *music = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"music.note"]
+                                                              style:UIBarButtonItemStylePlain
+                                                             target:self
+                                                             action:@selector(openMusic)];
+    self.navigationItem.leftBarButtonItems = @[ help, music ];
 
     // coming back from the Files app picks up new games and mods
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -1169,6 +1178,11 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
     if (!path || (NSUInteger)path.item >= self.games.count)
         return;
     [self openSettings:self.games[(NSUInteger)path.item]];
+}
+
+- (void)openMusic
+{
+    [self.navigationController pushViewController:LauncherMusic_NewSettingsController() animated:YES];
 }
 
 - (void)openSettings:(RLGame *)game
@@ -1280,7 +1294,9 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
                 @"Tap a game to play it. Tap ••• to rename it, change its icon, banner and logo, or turn its mods on and off. "
                 @"Each game keeps its own saves (saves folder), settings and mods (mods folder).\n\n"
                 @"To switch games, close the app from the app switcher and open it again; the library shows at every start.\n\n"
-                @"A Data.rsdk at the top of the RSDKv3 folder still works and shows up as its own game."
+                @"A Data.rsdk at the top of the RSDKv3 folder still works and shows up as its own game.\n\n"
+                @"Music button (♪): loop your own track in the library. Choose Music, turn it on or off, set the volume or remove it. "
+                @"It plays the audio file in RSDKv3 > Launcher (.ogg, .mp3, .m4a or .wav) and stops when a game starts. No music comes with the app."
         actions:@[]];
 }
 
@@ -1313,6 +1329,7 @@ bool iOS_RunGameLibrary(const std::string &docs, IOSGameChoice *choice)
         window.rootViewController         = nav;
         window.windowLevel                = UIWindowLevelNormal + 1;
         [window makeKeyAndVisible];
+        LauncherMusic_Start(RLNS(docs)); // optional music from Documents/Launcher, none bundled
 
         // Block SDL_main until a game is picked, letting UIKit run (SDL's UIKit message boxes do the same)
         while (!library.chosen) {
@@ -1320,6 +1337,8 @@ bool iOS_RunGameLibrary(const std::string &docs, IOSGameChoice *choice)
                 [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
             }
         }
+
+        LauncherMusic_Stop(); // release the music player before the engine opens SDL audio
 
         RLGame *game       = library.chosen;
         choice->root       = RLStd(game.dir);

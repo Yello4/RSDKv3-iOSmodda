@@ -286,6 +286,12 @@ static void WriteHelpFile()
     fprintf(f, "  Scripts/       decompiled scripts, only for script mods (github.com/RSDKModding/RSDKv3-Script-Decompilation)\n");
     fprintf(f, "  settings.ini, log.txt\n");
     fprintf(f, "  game.json, icon.png, banner.png, logo.png   library name and art (change them in the app with the ... button)\n\n");
+    fprintf(f, "LAUNCHER MUSIC\n");
+    fprintf(f, "  The library can loop your own background music. Tap the music button (top left) in the library:\n");
+    fprintf(f, "  Choose Music (pick a file from Files), Music on/off, Volume, Remove Music.\n");
+    fprintf(f, "  Or put one audio file in the 'Launcher' folder here (.ogg, .mp3, .m4a or .wav, e.g. 'Main Menu.ogg').\n");
+    fprintf(f, "  A file named music.ogg / music.mp3 / music.m4a wins if there are several. No music comes with the app.\n");
+    fprintf(f, "  It stops as soon as a game starts. The silent switch mutes it.\n\n");
     fprintf(f, "SWITCHING GAMES\n");
     fprintf(f, "  The library shows every time the app starts. To switch games, close the app from the app switcher\n");
     fprintf(f, "  (swipe it up) and open it again. Games never share saves, settings or mods.\n\n");

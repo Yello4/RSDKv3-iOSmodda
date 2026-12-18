@@ -13,6 +13,7 @@
 # Documents/Games/<Game Name>/ (Files app > On My iPhone > RSDKv3 > Games), plus a Data.rsdk kept at the top of Documents.
 # The app then changes into the chosen game's folder, so its Data.rsdk, settings.ini, log.txt, mods and Scripts folders
 # live there; saves go to <game>/saves (the top-level game keeps its saves in Documents).
+# The library loops optional background music from Documents/Launcher/ (dependencies/ios/LauncherMusic.mm); none is bundled.
 
 set(DEP_PATH ios)
 
@@ -37,6 +38,7 @@ add_executable(RetroEngine MACOSX_BUNDLE
     ${RETRO_FILES}
     ${CMAKE_SOURCE_DIR}/dependencies/ios/iOSHelpers.mm
     ${CMAKE_SOURCE_DIR}/dependencies/ios/GameLibrary.mm
+    ${CMAKE_SOURCE_DIR}/dependencies/ios/LauncherMusic.mm
     ${RETRO_IOS_RESOURCES}
 )
 
@@ -44,6 +46,7 @@ target_compile_definitions(RetroEngine PRIVATE RSDK_IOS_PORT_VERSION="${RETRO_IO
 set_source_files_properties(
     ${CMAKE_SOURCE_DIR}/dependencies/ios/iOSHelpers.mm
     ${CMAKE_SOURCE_DIR}/dependencies/ios/GameLibrary.mm
+    ${CMAKE_SOURCE_DIR}/dependencies/ios/LauncherMusic.mm
     PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 target_include_directories(RetroEngine PRIVATE ${CMAKE_SOURCE_DIR}/dependencies/ios)
 

@@ -160,4 +160,9 @@ jobs:
             7. Script mods also need the **Scripts** folder from RSDKModding/RSDKv3-Script-Decompilation in that game's folder.
             8. If something goes wrong, send log.txt from the game's folder.
 
+            **New in v1.2.0: launcher music.** Tap ♪ in the library to Choose Music (from Files), turn it on or off, set the volume, or remove it.
+            Or drop one audio file into On My iPhone > RSDKv3 > Launcher (.ogg, .mp3, .m4a or .wav, e.g. "Main Menu.ogg"; music.ogg/.mp3/.m4a wins if there are several).
+            No music is included: use a track you own. Ogg is streamed with libvorbis (long tracks are fine, LOOPSTART/LOOPLENGTH tags are honored);
+            the music stops before the game starts. Built in CI only; not yet tested on a device.
+
             Origins Plus content stays disabled, as in all public decomp builds. Based on RSDKModding/RSDKv3-Decompilation.
