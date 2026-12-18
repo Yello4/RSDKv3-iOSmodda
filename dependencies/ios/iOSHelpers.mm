@@ -1,10 +1,12 @@
-// iOS launcher for the moddable RSDKv3 iOS port.
+// iOS launch flow for the moddable RSDKv3 iOS port.
 //
-// - Documents folder = the engine's working folder (Data.rsdk, settings.ini, saves, log.txt, mods/, Scripts/)
-//   The app chdir()s there, so every relative path the engine uses lands in it.
-// - Explains where to put Data.rsdk when it's missing (and offers to rename a lone .rsdk to Data.rsdk)
-// - On-device mod manager: turn mods in mods/ on or off before the game starts (writes mods/modconfig.ini)
-// - Rotates log.txt (previous run -> log-previous.txt)
+// - Shows the game library (GameLibrary.mm). Every game is a folder: Documents/Games/<Game Name>/ with its own
+//   Data.rsdk (or Data folder), settings.ini, log.txt, mods/ and saves/. A Data.rsdk kept at the top of
+//   Documents (older setups) shows up as a game too and keeps using Documents, Documents/mods and its old saves.
+// - The app chdir()s into the chosen game's folder, so every relative path the engine uses lands in it.
+//   Saves go to getGameSavePath() (Userdata.cpp), mods to <game>/mods (modsPath, set in InitUserdata).
+// - Makes sure the chosen game's data pack is named Data.rsdk, rotates log.txt (previous run -> log-previous.txt)
+// - Mods are turned on and off per game in the library (writes <game>/mods/modconfig.ini)
 //
 // No game data is bundled with the app.
 
@@ -23,12 +25,15 @@
 #include <cstring>
 
 #include "cocoaHelpers.hpp"
+#include "iOSLauncher.hpp"
 
 #ifndef RSDK_IOS_PORT_VERSION
 #define RSDK_IOS_PORT_VERSION "dev"
 #endif
 
-static std::string g_docs;
+static std::string g_docs;  // Documents
+static std::string g_root;  // chosen game's folder
+static std::string g_saves; // chosen game's save folder
 
 const char *getDocumentsPath(void)
 {
@@ -44,6 +49,10 @@ const char *getDocumentsPath(void)
 
     return pathStorage;
 }
+
+const char *getGameRootPath(void) { return g_root.empty() ? getDocumentsPath() : g_root.c_str(); }
+
+const char *getGameSavePath(void) { return g_saves.empty() ? getGameRootPath() : g_saves.c_str(); }
 
 // ---------------------------------------------------------------------------------------------
 // small helpers
@@ -72,6 +81,7 @@ static bool EndsWithNoCase(const std::string &s, const std::string &suffix)
 }
 
 static std::string DocPath(const std::string &name) { return g_docs + "/" + name; }
+static std::string GamePath(const std::string &name) { return std::string(getGameRootPath()) + "/" + name; }
 
 static bool FileExists(const std::string &path)
 {
@@ -106,7 +116,7 @@ static long long FileSize(const std::string &path)
 
 static void LogLine(const char *fmt, ...)
 {
-    std::string path = DocPath("log.txt");
+    std::string path = GamePath("log.txt");
     FILE *f          = fopen(path.c_str(), "a");
     if (!f)
         return;
@@ -140,8 +150,7 @@ static void MakeDir(const std::string &path)
     }
 }
 
-// Finds a file inside dir whose name matches `name` ignoring case; returns the real name or "".
-static std::string FindNoCase(const std::string &dir, const std::string &name)
+std::string iOS_FindNoCase(const std::string &dir, const std::string &name)
 {
     for (const std::string &entry : ListDir(dir))
         if (Lower(entry) == Lower(name))
@@ -149,47 +158,9 @@ static std::string FindNoCase(const std::string &dir, const std::string &name)
     return "";
 }
 
-// Shows a message box; returns the index of the pressed button (or -1)
-static int Ask(const char *title, const std::string &message, const std::vector<std::string> &buttons)
-{
-    std::vector<SDL_MessageBoxButtonData> data;
-    for (size_t i = 0; i < buttons.size(); ++i) {
-        SDL_MessageBoxButtonData b = {};
-        b.buttonid                 = (int)i;
-        b.text                     = buttons[i].c_str();
-        if (i == 0)
-            b.flags |= SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
-        data.push_back(b);
-    }
-
-    SDL_MessageBoxData box = {};
-    box.flags              = SDL_MESSAGEBOX_INFORMATION;
-    box.window             = NULL;
-    box.title              = title;
-    box.message            = message.c_str();
-    box.numbuttons         = (int)data.size();
-    box.buttons            = data.data();
-
-    int pressed = -1;
-    if (SDL_ShowMessageBox(&box, &pressed) < 0) {
-        LogLine("[iOS] could not show message box: %s", SDL_GetError());
-        return -1;
-    }
-    return pressed;
-}
-
 // ---------------------------------------------------------------------------------------------
-// mods
+// mods (per game: <game folder>/mods)
 // ---------------------------------------------------------------------------------------------
-
-struct IOSMod {
-    std::string folder;
-    std::string name;
-    bool active     = false;
-    bool txtScripts = false;
-};
-
-static std::string ModsDir() { return DocPath("mods"); }
 
 // Reads "key=value" pairs from a simple ini; section "" means top level (before any [section])
 static std::vector<std::pair<std::string, std::string>> ReadIniSection(const std::string &path, const std::string &section)
@@ -226,12 +197,12 @@ static bool IniTrue(const std::string &v)
     return l == "true" || l == "1" || l == "y" || l == "yes";
 }
 
-static bool LoadModInfo(const std::string &folder, bool active, IOSMod *mod)
+static bool LoadModInfo(const std::string &modsDir, const std::string &folder, bool active, IOSMod *mod)
 {
-    std::string dir = ModsDir() + "/" + folder;
+    std::string dir = modsDir + "/" + folder;
     if (!IsDir(dir))
         return false;
-    std::string ini = FindNoCase(dir, "mod.ini");
+    std::string ini = iOS_FindNoCase(dir, "mod.ini");
     if (ini.empty())
         return false;
 
@@ -248,23 +219,22 @@ static bool LoadModInfo(const std::string &folder, bool active, IOSMod *mod)
     return true;
 }
 
-// Same order rules as the engine: modconfig.ini order first, then any new folders (off by default)
-static std::vector<IOSMod> ScanMods()
+std::vector<IOSMod> iOS_ScanMods(const std::string &modsDir)
 {
     std::vector<IOSMod> mods;
-    if (!IsDir(ModsDir()))
+    if (!IsDir(modsDir))
         return mods;
 
-    std::string cfgName = FindNoCase(ModsDir(), "modconfig.ini");
+    std::string cfgName = iOS_FindNoCase(modsDir, "modconfig.ini");
     if (!cfgName.empty()) {
-        for (auto &kv : ReadIniSection(ModsDir() + "/" + cfgName, "mods")) {
+        for (auto &kv : ReadIniSection(modsDir + "/" + cfgName, "mods")) {
             IOSMod mod;
-            if (LoadModInfo(kv.first, IniTrue(kv.second), &mod))
+            if (LoadModInfo(modsDir, kv.first, IniTrue(kv.second), &mod))
                 mods.push_back(mod);
         }
     }
 
-    for (const std::string &entry : ListDir(ModsDir())) {
+    for (const std::string &entry : ListDir(modsDir)) {
         bool known = false;
         for (auto &m : mods)
             if (m.folder == entry)
@@ -272,90 +242,27 @@ static std::vector<IOSMod> ScanMods()
         if (known)
             continue;
         IOSMod mod;
-        if (LoadModInfo(entry, false, &mod))
+        if (LoadModInfo(modsDir, entry, false, &mod))
             mods.push_back(mod);
     }
     return mods;
 }
 
-static void SaveModConfig(const std::vector<IOSMod> &mods)
+void iOS_SaveModConfig(const std::string &modsDir, const std::vector<IOSMod> &mods)
 {
-    std::string cfgName = FindNoCase(ModsDir(), "modconfig.ini");
+    MakeDir(modsDir);
+    std::string cfgName = iOS_FindNoCase(modsDir, "modconfig.ini");
     if (!cfgName.empty() && cfgName != "modconfig.ini")
-        remove((ModsDir() + "/" + cfgName).c_str());
+        remove((modsDir + "/" + cfgName).c_str());
 
-    FILE *f = fopen((ModsDir() + "/modconfig.ini").c_str(), "w");
+    FILE *f = fopen((modsDir + "/modconfig.ini").c_str(), "w");
     if (!f) {
-        LogLine("[iOS] could not write mods/modconfig.ini");
+        LogLine("[iOS] could not write %s/modconfig.ini", modsDir.c_str());
         return;
     }
     fprintf(f, "[mods]\n");
     for (auto &m : mods) fprintf(f, "%s=%s\n", m.folder.c_str(), m.active ? "true" : "false");
     fclose(f);
-}
-
-static int CountActive(const std::vector<IOSMod> &mods)
-{
-    int n = 0;
-    for (auto &m : mods)
-        if (m.active)
-            ++n;
-    return n;
-}
-
-static std::string Shorten(const std::string &s, size_t max)
-{
-    if (s.size() <= max)
-        return s;
-    return s.substr(0, max - 1) + "…";
-}
-
-// Toggle screen: a page of mods at a time, tap to switch on/off
-static void ModManager(std::vector<IOSMod> &mods)
-{
-    const size_t perPage = 6;
-    size_t page          = 0;
-    while (true) {
-        size_t pages = (mods.size() + perPage - 1) / perPage;
-        if (page >= pages)
-            page = 0;
-
-        std::vector<std::string> labels;
-        size_t first = page * perPage;
-        size_t last  = std::min(mods.size(), first + perPage);
-        for (size_t i = first; i < last; ++i) labels.push_back(std::string(mods[i].active ? "✅ " : "⬜️ ") + Shorten(mods[i].name, 32));
-        bool hasMore = pages > 1;
-        if (hasMore)
-            labels.push_back("More mods…");
-        labels.push_back("Done");
-
-        char msg[256];
-        snprintf(msg, sizeof(msg), "Tap a mod to turn it on or off. %d of %d on.%s", CountActive(mods), (int)mods.size(),
-                 hasMore ? " " : "");
-        std::string message = msg;
-        if (hasMore) {
-            char pg[64];
-            snprintf(pg, sizeof(pg), "(page %d of %d)", (int)page + 1, (int)pages);
-            message += pg;
-        }
-
-        int b = Ask("Mods", message, labels);
-        if (b < 0)
-            return;
-        int count = (int)(last - first);
-        if (b < count) {
-            IOSMod &m = mods[first + b];
-            m.active  = !m.active;
-            SaveModConfig(mods);
-            LogLine("[iOS] mod %s -> %s", m.folder.c_str(), m.active ? "on" : "off");
-            continue;
-        }
-        if (hasMore && b == count) {
-            ++page;
-            continue;
-        }
-        return; // Done
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -365,80 +272,86 @@ static void WriteHelpFile()
     FILE *f = fopen(DocPath("HOW TO USE.txt").c_str(), "w");
     if (!f)
         return;
-    fprintf(f, "RSDKv3 for iOS (moddable) - everything goes in THIS folder: Files app > On My iPhone > RSDKv3\n\n");
-    fprintf(f, "GAME DATA\n");
-    fprintf(f, "  Copy Data.rsdk from your own copy of Sonic CD (Steam, Sonic Origins, or the old mobile app) here.\n");
-    fprintf(f, "  No game data comes with the app.\n\n");
-    fprintf(f, "MODS\n");
-    fprintf(f, "  Put each mod in its own folder inside the 'mods' folder, e.g. mods/MyMod/mod.ini + mods/MyMod/Data/...\n");
-    fprintf(f, "  When you open the app with mods installed, tap Mods to turn them on or off.\n");
-    fprintf(f, "  Script mods also need the decompiled scripts: put the 'Scripts' folder from\n");
-    fprintf(f, "  github.com/RSDKModding/RSDKv3-Script-Decompilation right here (next to Data.rsdk).\n\n");
-    fprintf(f, "OTHER FILES\n");
-    fprintf(f, "  settings.ini, saves and log.txt are written here. Send log.txt if something goes wrong.\n");
-    fprintf(f, "  Set DevMenu=true in settings.ini for the developer menu.\n");
+    fprintf(f, "RSDKv3 for iOS (moddable) - Files app > On My iPhone > RSDKv3\n\n");
+    fprintf(f, "GAME LIBRARY\n");
+    fprintf(f, "  Every game gets its own folder inside 'Games', e.g. Games/Sonic CD/Data.rsdk\n");
+    fprintf(f, "  A loose 'Data' folder works instead of Data.rsdk too. No game data comes with the app:\n");
+    fprintf(f, "  copy Data.rsdk from your own copy (Steam, Sonic Origins, the old mobile app, or a fan game).\n");
+    fprintf(f, "  You can also tap + in the library to make the folder, then copy the data into it.\n");
+    fprintf(f, "  A Data.rsdk at the top of this folder (older setups) shows up as a game too.\n\n");
+    fprintf(f, "EACH GAME FOLDER\n");
+    fprintf(f, "  Data.rsdk      the game data (or a Data folder)\n");
+    fprintf(f, "  mods/          that game's mods, one folder each (mods/MyMod/mod.ini + mods/MyMod/Data/...)\n");
+    fprintf(f, "  saves/         that game's saves (the top-level game keeps its saves next to its Data.rsdk)\n");
+    fprintf(f, "  Scripts/       decompiled scripts, only for script mods (github.com/RSDKModding/RSDKv3-Script-Decompilation)\n");
+    fprintf(f, "  settings.ini, log.txt\n");
+    fprintf(f, "  game.json, icon.png, banner.png, logo.png   library name and art (change them in the app with the ... button)\n\n");
+    fprintf(f, "SWITCHING GAMES\n");
+    fprintf(f, "  The library shows every time the app starts. To switch games, close the app from the app switcher\n");
+    fprintf(f, "  (swipe it up) and open it again. Games never share saves, settings or mods.\n\n");
+    fprintf(f, "Send log.txt from the game's folder if something goes wrong.\n");
     fclose(f);
 }
 
 static void RotateLog()
 {
-    std::string log  = DocPath("log.txt");
-    std::string prev = DocPath("log-previous.txt");
+    std::string log  = GamePath("log.txt");
+    std::string prev = GamePath("log-previous.txt");
     if (FileExists(log)) {
         remove(prev.c_str());
         rename(log.c_str(), prev.c_str());
     }
 }
 
-// Makes sure Data.rsdk is there. Returns false to quit.
-static bool EnsureDataFile()
+// Makes the chosen game's data pack Data.rsdk (fixes case, renames a lone .rsdk). A Data folder works as is.
+static void FixDataFile()
 {
-    while (true) {
-        std::string real = FindNoCase(g_docs, "Data.rsdk");
-        if (!real.empty()) {
-            if (real != "Data.rsdk") {
-                rename(DocPath(real).c_str(), DocPath("Data.rsdk").c_str());
-                LogLine("[iOS] renamed %s to Data.rsdk", real.c_str());
-            }
-            LogLine("[iOS] Data.rsdk: %lld bytes", FileSize(DocPath("Data.rsdk")));
-            return true;
+    std::string root = getGameRootPath();
+    std::string real = iOS_FindNoCase(root, "Data.rsdk");
+    if (!real.empty()) {
+        if (real != "Data.rsdk") {
+            rename(GamePath(real).c_str(), GamePath("Data.rsdk").c_str());
+            LogLine("[iOS] renamed %s to Data.rsdk", real.c_str());
         }
-
-        std::vector<std::string> packs;
-        for (const std::string &name : ListDir(g_docs))
-            if (EndsWithNoCase(name, ".rsdk"))
-                packs.push_back(name);
-
-        if (packs.size() == 1) {
-            int b = Ask("Use this data file?", "Found " + packs[0] + ". Rename it to Data.rsdk and play it?", { "Rename and play", "Quit" });
-            if (b == 0) {
-                rename(DocPath(packs[0]).c_str(), DocPath("Data.rsdk").c_str());
-                LogLine("[iOS] renamed %s to Data.rsdk", packs[0].c_str());
-                continue;
-            }
-            return false;
-        }
-
-        LogLine("[iOS] no Data.rsdk found");
-        int b = Ask("No game data found",
-                    "Copy Data.rsdk from your own copy of Sonic CD into this app's folder:\n\nFiles app > On My iPhone > RSDKv3\n\nMods go in "
-                    "the mods folder there. Then come back and tap Check again.",
-                    { "Check again", "Quit" });
-        if (b == 0)
-            continue;
-        return false;
+        LogLine("[iOS] Data.rsdk: %lld bytes", FileSize(GamePath("Data.rsdk")));
+        return;
     }
+
+    std::vector<std::string> packs;
+    for (const std::string &name : ListDir(root))
+        if (EndsWithNoCase(name, ".rsdk"))
+            packs.push_back(name);
+    if (packs.size() == 1) {
+        rename(GamePath(packs[0]).c_str(), GamePath("Data.rsdk").c_str());
+        LogLine("[iOS] renamed %s to Data.rsdk", packs[0].c_str());
+        return;
+    }
+
+    if (!iOS_FindNoCase(root, "Data").empty())
+        LogLine("[iOS] no Data.rsdk, using the Data folder");
+    else
+        LogLine("[iOS] no game data found in %s", root.c_str());
 }
 
 bool iOS_PrepareLaunch(void)
 {
     g_docs = getDocumentsPath();
     MakeDir(g_docs);
-    MakeDir(ModsDir());
-    chdir(g_docs.c_str());
+    MakeDir(DocPath("Games"));
+    WriteHelpFile();
+
+    IOSGameChoice choice;
+    if (!iOS_RunGameLibrary(g_docs, &choice))
+        return false;
+
+    g_root  = choice.root;
+    g_saves = choice.saves;
+    MakeDir(g_root);
+    MakeDir(g_saves);
+    MakeDir(GamePath("mods"));
+    chdir(g_root.c_str());
 
     RotateLog();
-    WriteHelpFile();
 
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0"); // the engine reads fingers directly
@@ -451,44 +364,17 @@ bool iOS_PrepareLaunch(void)
         uname(&sys);
         NSString *osVersion = [[UIDevice currentDevice] systemVersion];
         LogLine("==== RSDKv3 iOS port %s | %s | iOS %s ====", RSDK_IOS_PORT_VERSION, sys.machine, [osVersion UTF8String]);
-        LogLine("[iOS] Documents: %s", g_docs.c_str());
+        LogLine("[iOS] game: %s%s", choice.name.c_str(), choice.legacyRoot ? " (top-level Documents game)" : "");
+        LogLine("[iOS] game folder: %s", g_root.c_str());
+        LogLine("[iOS] saves: %s", g_saves.c_str());
     }
 
-    if (!EnsureDataFile())
-        return false;
+    FixDataFile();
 
-    std::vector<IOSMod> mods = ScanMods();
+    std::vector<IOSMod> mods = iOS_ScanMods(GamePath("mods"));
     LogLine("[iOS] %d mods found", (int)mods.size());
-    while (!mods.empty()) {
-        char msg[200];
-        snprintf(msg, sizeof(msg), "%d mod%s installed, %d on.", (int)mods.size(), mods.size() == 1 ? "" : "s", CountActive(mods));
-        int b = Ask("Sonic CD", msg, { "Play", "Mods", "Quit" });
-        if (b == 0)
-            break;
-        if (b == 1) {
-            ModManager(mods);
-            continue;
-        }
-        return false;
-    }
-
     if (!mods.empty())
-        SaveModConfig(mods); // keep new folders listed so the engine and the dev menu agree
-
-    bool needsScripts = false;
-    for (auto &m : mods)
-        if (m.active && m.txtScripts)
-            needsScripts = true;
-    if (needsScripts && FindNoCase(g_docs, "Scripts").empty()) {
-        LogLine("[iOS] an active mod needs Scripts/ but it is missing");
-        int b = Ask("Scripts folder missing",
-                    "A mod you turned on uses scripts. Put the Scripts folder from the RSDKv3 Script Decompilation into On My iPhone > RSDKv3, "
-                    "or that mod won't work.",
-                    { "Play anyway", "Quit" });
-        if (b != 0)
-            return false;
-    }
-
+        iOS_SaveModConfig(GamePath("mods"), mods); // keep new folders listed so the engine and the dev menu agree
     for (auto &m : mods)
         if (m.active)
             LogLine("[iOS] active mod: %s (%s)", m.name.c_str(), m.folder.c_str());

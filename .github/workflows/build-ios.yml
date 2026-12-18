@@ -152,10 +152,12 @@ jobs:
             Unsigned, moddable iOS build of the RSDKv3 decompilation (Sonic CD). No game data included.
 
             1. Install **RSDKv3.ipa** with SideStore, AltStore, Sideloadly or TrollStore.
-            2. Open the app once, then in the Files app go to On My iPhone > RSDKv3.
-            3. Copy in **Data.rsdk** from your own Sonic CD (Steam, Sonic Origins or the old mobile app).
-            4. Mods go in the **mods** folder there, one folder per mod. Open the app and tap **Mods** to turn them on.
-            5. Script mods also need the **Scripts** folder from RSDKModding/RSDKv3-Script-Decompilation next to Data.rsdk.
-            6. If something goes wrong, send log.txt from that folder.
+            2. Open the app once, then in the Files app go to On My iPhone > RSDKv3 > Games.
+            3. Make a folder per game (e.g. "Sonic CD") and copy in **Data.rsdk** from your own copy (Steam, Sonic Origins, the old mobile app, or a fan game). Or tap + in the library to make the folder.
+            4. The game library shows at every start: tap a game to play, tap ••• to rename it, change its icon/banner/logo (Photos or Files) and turn its mods on or off.
+            5. Each game keeps its own mods (Games/<name>/mods), saves (Games/<name>/saves) and settings. A Data.rsdk at the top level (v1.0 setups) still works as its own game.
+            6. To switch games, close the app from the app switcher and open it again.
+            7. Script mods also need the **Scripts** folder from RSDKModding/RSDKv3-Script-Decompilation in that game's folder.
+            8. If something goes wrong, send log.txt from the game's folder.
 
             Origins Plus content stays disabled, as in all public decomp builds. Based on RSDKModding/RSDKv3-Decompilation.

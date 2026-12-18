@@ -1,17 +1,35 @@
 # RSDKv3 for iOS (moddable)
 
-An iPhone/iPad port of the RSDKv3 decompilation (Sonic CD) with the mod loader turned on and an on-device mod manager.
+An iPhone/iPad port of the RSDKv3 decompilation (Sonic CD) with the mod loader turned on, a game library launcher and an on-device mod manager.
 GitHub Actions builds an **unsigned IPA** on every push to `main` (Actions tab, artifact `RSDKv3-iOS-unsigned-ipa`); tags named `ios-v*` publish a release.
 
 * Install the IPA with SideStore, AltStore, Sideloadly or TrollStore.
-* Open the app once, then use the Files app: **On My iPhone > RSDKv3**.
-* Copy in **Data.rsdk** from your own copy of Sonic CD. No game data is included.
-* Put mods in the **mods** folder (one folder per mod, each with a `mod.ini`). Open the app and tap **Mods** to turn them on or off.
-* Script mods also need the `Scripts` folder from [RSDKv3-Script-Decompilation](https://github.com/RSDKModding/RSDKv3-Script-Decompilation) next to Data.rsdk.
-* `settings.ini`, saves and `log.txt` live in the same folder. Set `DevMenu=true` in settings.ini for the dev menu.
-* File names are matched case-insensitively, so mods made on Windows work.
+* Open the app once, then use the Files app: **On My iPhone > RSDKv3 > Games**.
+* Make one folder per game (e.g. `Games/Sonic CD/`) and copy that game's **Data.rsdk** (or a `Data` folder) into it. No game data is included. You can also tap **+** in the library to make the folder.
+* A `Data.rsdk` at the top of the RSDKv3 folder (setups from v1.0) still works: it shows up as its own game and keeps its saves, settings and mods where they were.
 
-iOS port files: `platforms/iOS.cmake`, `dependencies/ios/iOSHelpers.mm`, `.github/workflows/build-ios.yml`.
+### Game library
+The library shows at every app start, before the engine boots. Each game is a card with a banner, icon, logo and name.
+
+* Tap a card to play that game.
+* Tap **•••** on a card to rename it, pick its icon / banner / logo from Photos or Files (or go back to the generated art), and turn its mods on or off.
+* Everything is stored in the game's folder: `game.json` (name + settings such as last played), `icon.png`, `banner.png`, `logo.png`.
+
+### Per-game folders
+```
+Games/<Game Name>/
+  Data.rsdk        (or Data/)
+  mods/            this game's mods, one folder each with a mod.ini; modconfig.ini is written by the library
+  saves/           this game's saves (SData.bin etc.)
+  Scripts/         only for script mods: from RSDKv3-Script-Decompilation
+  settings.ini, log.txt, game.json, icon.png, banner.png, logo.png
+```
+Games never share saves, settings or mods. Set `DevMenu=true` in a game's settings.ini for the dev menu. File names are matched case-insensitively, so mods made on Windows work.
+
+### Switching games
+The engine runs one data pack per process, so there is no in-game "switch game" button. To go back to the library, close the app from the app switcher (swipe it up) and open it again.
+
+iOS port files: `platforms/iOS.cmake`, `dependencies/ios/iOSHelpers.mm` (launch flow, per-game paths, mod config), `dependencies/ios/GameLibrary.mm` (library UI), `.github/workflows/build-ios.yml`.
 
 ---
 

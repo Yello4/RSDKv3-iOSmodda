@@ -9,8 +9,10 @@
 #   dependencies/ios/libtheora   libtheora source (1.1.1)
 #   SDL2 built for iOS as a static library, installed where SDL2_DIR points
 #
-# No game data is bundled. At launch the app changes into its Documents folder (Files app > On My iPhone > RSDKv3),
-# so Data.rsdk, settings.ini, saves, log.txt, the mods folder and the Scripts folder all live there.
+# No game data is bundled. At launch a game library (dependencies/ios/GameLibrary.mm) lists every game folder in
+# Documents/Games/<Game Name>/ (Files app > On My iPhone > RSDKv3 > Games), plus a Data.rsdk kept at the top of Documents.
+# The app then changes into the chosen game's folder, so its Data.rsdk, settings.ini, log.txt, mods and Scripts folders
+# live there; saves go to <game>/saves (the top-level game keeps its saves in Documents).
 
 set(DEP_PATH ios)
 
@@ -34,11 +36,15 @@ set(RETRO_IOS_RESOURCES
 add_executable(RetroEngine MACOSX_BUNDLE
     ${RETRO_FILES}
     ${CMAKE_SOURCE_DIR}/dependencies/ios/iOSHelpers.mm
+    ${CMAKE_SOURCE_DIR}/dependencies/ios/GameLibrary.mm
     ${RETRO_IOS_RESOURCES}
 )
 
 target_compile_definitions(RetroEngine PRIVATE RSDK_IOS_PORT_VERSION="${RETRO_IOS_PORT_VERSION}")
-set_source_files_properties(${CMAKE_SOURCE_DIR}/dependencies/ios/iOSHelpers.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+set_source_files_properties(
+    ${CMAKE_SOURCE_DIR}/dependencies/ios/iOSHelpers.mm
+    ${CMAKE_SOURCE_DIR}/dependencies/ios/GameLibrary.mm
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 target_include_directories(RetroEngine PRIVATE ${CMAKE_SOURCE_DIR}/dependencies/ios)
 
 # libogg needs config_types.h (upstream keeps one for Android)
@@ -82,6 +88,7 @@ target_link_libraries(RetroEngine
     "-framework CoreHaptics"
     "-framework CoreBluetooth"
     "-framework GameController"
+    "-weak_framework PhotosUI" # PHPickerViewController (iOS 14+) in the game library; iOS 13 falls back to UIImagePickerController
     iconv
 )
 
