@@ -635,6 +635,7 @@ static NSArray<RLGame *> *RLScanGames(NSString *docs)
     std::vector<IOSMod> _mods;
 }
 @property (nonatomic, strong) RLGame *game;
+- (instancetype)initWithGame:(RLGame *)game;
 @end
 
 @implementation RLModsViewController
@@ -712,6 +713,7 @@ static NSArray<RLGame *> *RLScanGames(NSString *docs)
 @class RLLibraryViewController;
 
 @interface RLLibraryViewController : UIViewController
+- (instancetype)initWithDocs:(NSString *)docs;
 - (void)playGame:(RLGame *)game;
 - (void)reloadGames;
 @end
@@ -737,6 +739,7 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
 @property (nonatomic, weak) RLLibraryViewController *library;
 @property (nonatomic) RLArtKind pendingArt;
 @property (nonatomic, strong) RLCardView *preview;
+- (instancetype)initWithGame:(RLGame *)game library:(RLLibraryViewController *)library;
 @end
 
 @implementation RLGameSettingsViewController
