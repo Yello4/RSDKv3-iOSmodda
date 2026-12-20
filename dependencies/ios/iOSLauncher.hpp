@@ -19,6 +19,11 @@ std::vector<IOSMod> iOS_ScanMods(const std::string &modsDir);
 void iOS_SaveModConfig(const std::string &modsDir, const std::vector<IOSMod> &mods);
 // Real name of `name` inside `dir` ignoring case, or "".
 std::string iOS_FindNoCase(const std::string &dir, const std::string &name);
+// The decompiled Scripts folder for text-script mods, relative to the game folder ("Scripts",
+// "Data/Scripts", "RSDKv3-Script-Decompilation-main/Scripts"), or "" when there is none with Global/ inside.
+std::string iOS_FindScriptsFolder(const std::string &root);
+// One line from <modsDir>/modlog.txt about the last start ("2 of 3 mods on, 160 files replaced, ..."), or "".
+std::string iOS_LastModRun(const std::string &modsDir);
 
 struct IOSGameChoice {
     std::string root;  // game folder, no trailing slash

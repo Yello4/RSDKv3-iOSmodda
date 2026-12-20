@@ -248,6 +248,11 @@ static UIImage *RLPrepareImage(UIImage *img, RLArtKind kind)
 - (BOOL)hasCustomArt:(RLArtKind)kind;
 - (UIImage *)art:(RLArtKind)kind;
 - (BOOL)setArt:(UIImage *)image kind:(RLArtKind)kind;
+// Delete Game. A Games/<name> game: removes that whole folder (data, saves, mods, settings, art).
+// The top-level Documents game: removes only its data pack (Data.rsdk / the lone .rsdk / Data folder); its saves,
+// settings and mods at the top of Documents stay. Returns NO with a reason when nothing was deleted.
+- (BOOL)deleteFromDisk:(NSString **)error;
+- (NSString *)deleteWarning;
 @end
 
 @implementation RLGame
@@ -407,6 +412,56 @@ static UIImage *RLPrepareImage(UIImage *img, RLArtKind kind)
     UIImage *prepared = RLPrepareImage(image, kind);
     NSData *png       = prepared ? UIImagePNGRepresentation(prepared) : nil;
     return png && [png writeToFile:[self artPath:kind] atomically:YES];
+}
+
+- (NSString *)deleteWarning
+{
+    if (self.isRoot)
+        return [NSString stringWithFormat:@"This deletes the game data (%@) at the top of the RSDKv3 folder, so this game leaves the library.\n\n"
+                                          @"Its saves, settings.ini and mods folder at the top level are kept. This can't be undone.",
+                                          self.dataName.length ? self.dataName : @"Data.rsdk"];
+    return [NSString stringWithFormat:@"This deletes the whole folder Games/%@ from your iPhone: its Data.rsdk (game data), saves, mods, "
+                                      @"settings and custom art (icon, banner, logo).\n\nThis can't be undone. Copy anything you want to keep "
+                                      @"out of the folder with the Files app first.",
+                                      self.folderName];
+}
+
+- (BOOL)deleteFromDisk:(NSString **)error
+{
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSError *err      = nil;
+    if (self.isRoot) {
+        [self refreshData];
+        if (self.dataKind == RLDataNone || !self.dataName.length) {
+            if (error)
+                *error = @"There is no game data at the top level to delete.";
+            return NO;
+        }
+        NSString *target = [self.dir stringByAppendingPathComponent:self.dataName];
+        if (![fm removeItemAtPath:target error:&err]) {
+            if (error)
+                *error = err.localizedDescription ?: @"Couldn't delete the game data.";
+            return NO;
+        }
+        [self refreshData];
+        return YES;
+    }
+
+    // only ever a direct child of Documents/Games
+    NSString *dir      = self.dir.stringByStandardizingPath;
+    NSString *gamesDir = [[self.dir stringByDeletingLastPathComponent] stringByStandardizingPath];
+    if (!self.folderName.length || [self.folderName hasPrefix:@"."] || ![gamesDir.lastPathComponent isEqualToString:RLGamesFolder]
+        || ![dir.lastPathComponent isEqualToString:self.folderName]) {
+        if (error)
+            *error = @"This folder isn't inside Games, so it wasn't deleted.";
+        return NO;
+    }
+    if (![fm removeItemAtPath:dir error:&err]) {
+        if (error)
+            *error = err.localizedDescription ?: @"Couldn't delete the game's folder.";
+        return NO;
+    }
+    return YES;
 }
 
 @end
@@ -670,13 +725,22 @@ static NSArray<RLGame *> *RLScanGames(NSString *docs)
                                           @"(a folder with mod.ini inside). Mods here only affect %@.",
                                           where, self.game.name];
     BOOL scriptsMissing = NO;
+    BOOL wantsScripts   = NO;
     for (auto &m : _mods)
-        if (m.active && m.txtScripts && !RLFindNoCase(self.game.dir, @"Scripts").length)
-            scriptsMissing = YES;
+        if (m.active && m.txtScripts)
+            wantsScripts = YES;
+    std::string scriptsDir = iOS_FindScriptsFolder(RLStd(self.game.dir));
+    if (wantsScripts && scriptsDir.empty())
+        scriptsMissing = YES;
     NSString *text = [NSString stringWithFormat:@"Mods for %@ only, from %@. Changes apply when you tap Play.", self.game.name, where];
     if (scriptsMissing)
         text = [text stringByAppendingString:@"\n\nA mod you turned on uses scripts: put the Scripts folder from the RSDKv3 Script "
-                                             @"Decompilation in this game's folder, or that mod won't work."];
+                                             @"Decompilation in this game's folder (next to Data.rsdk, with Global inside), or that mod won't work."];
+    else if (wantsScripts)
+        text = [text stringByAppendingFormat:@"\n\nDecompiled scripts: %@", RLNS(scriptsDir)];
+    std::string last = iOS_LastModRun(RLStd(self.game.modsDir));
+    if (!last.empty())
+        text = [text stringByAppendingFormat:@"\n\nLast start: %@. Details in mods > modlog.txt.", RLNS(last)];
     return text;
 }
 
@@ -720,6 +784,7 @@ static NSArray<RLGame *> *RLScanGames(NSString *docs)
 - (instancetype)initWithDocs:(NSString *)docs;
 - (void)playGame:(RLGame *)game;
 - (void)reloadGames;
+- (void)confirmDeleteGame:(RLGame *)game;
 @end
 
 typedef NS_ENUM(NSInteger, RLSettingsSection) {
@@ -729,6 +794,7 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
     RLSecMods,
     RLSecFiles,
     RLSecPlay,
+    RLSecDelete,
     RLSecCount,
 };
 
@@ -795,6 +861,7 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
         case RLSecMods: return 1;
         case RLSecFiles: return 3;
         case RLSecPlay: return 1;
+        case RLSecDelete: return 1;
     }
     return 0;
 }
@@ -828,6 +895,9 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
                                            : @"Saves, settings and mods stay in this game's folder, so games never share them.";
         return [NSString stringWithFormat:@"Add or replace files with the Files app: %@.\n\n%@", self.game.relativeDir, saves];
     }
+    if (section == RLSecDelete)
+        return self.game.isRoot ? @"Deletes only the game data at the top level; saves, settings and mods there are kept."
+                                : @"Deletes this game's whole folder: game data, saves, mods, settings and art.";
     return nil;
 }
 
@@ -902,6 +972,11 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
             cell.textLabel.font          = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
             cell.textLabel.textAlignment = NSTextAlignmentCenter;
             break;
+        case RLSecDelete:
+            cell.textLabel.text          = self.game.isRoot ? @"Remove Game Data" : @"Delete Game";
+            cell.textLabel.textColor     = [UIColor systemRedColor];
+            cell.textLabel.textAlignment = NSTextAlignmentCenter;
+            break;
     }
     return cell;
 }
@@ -915,6 +990,7 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
         case RLSecArt: [self chooseArt:(RLArtKind)indexPath.row from:cell]; break;
         case RLSecMods: [self.navigationController pushViewController:[[RLModsViewController alloc] initWithGame:self.game] animated:YES]; break;
         case RLSecPlay: [self play]; break;
+        case RLSecDelete: [self.library confirmDeleteGame:self.game]; break;
     }
 }
 
@@ -1172,6 +1248,61 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
     [self playGame:self.games[(NSUInteger)indexPath.item]];
 }
 
+// long-press a game: Play / Settings / Delete Game
+- (UIContextMenuConfiguration *)collectionView:(UICollectionView *)collectionView
+    contextMenuConfigurationForItemAtIndexPath:(NSIndexPath *)indexPath
+                                         point:(CGPoint)point API_AVAILABLE(ios(13.0))
+{
+    if ((NSUInteger)indexPath.item >= self.games.count)
+        return nil;
+    RLGame *game                            = self.games[(NSUInteger)indexPath.item];
+    __weak RLLibraryViewController *weakSelf = self;
+    return [UIContextMenuConfiguration
+        configurationWithIdentifier:nil
+                    previewProvider:nil
+                     actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+                         UIAction *play     = [UIAction actionWithTitle:@"Play"
+                                                              image:[UIImage systemImageNamed:@"play.fill"]
+                                                         identifier:nil
+                                                            handler:^(UIAction *a) { [weakSelf playGame:game]; }];
+                         UIAction *settings = [UIAction actionWithTitle:@"Settings & Mods"
+                                                                  image:[UIImage systemImageNamed:@"slider.horizontal.3"]
+                                                             identifier:nil
+                                                                handler:^(UIAction *a) { [weakSelf openSettings:game]; }];
+                         UIAction *del      = [UIAction actionWithTitle:game.isRoot ? @"Remove Game Data" : @"Delete Game"
+                                                             image:[UIImage systemImageNamed:@"trash"]
+                                                        identifier:nil
+                                                           handler:^(UIAction *a) { [weakSelf confirmDeleteGame:game]; }];
+                         del.attributes     = UIMenuElementAttributesDestructive;
+                         return [UIMenu menuWithTitle:game.name children:@[ play, settings, del ]];
+                     }];
+}
+
+- (void)confirmDeleteGame:(RLGame *)game
+{
+    if (!game)
+        return;
+    __weak RLLibraryViewController *weakSelf = self;
+    NSString *title  = game.isRoot ? [NSString stringWithFormat:@"Remove the game data of \u201c%@\u201d?", game.name]
+                                   : [NSString stringWithFormat:@"Delete \u201c%@\u201d?", game.name];
+    UIAlertAction *del = [UIAlertAction actionWithTitle:game.isRoot ? @"Remove Game Data" : @"Delete Game"
+                                                  style:UIAlertActionStyleDestructive
+                                                handler:^(UIAlertAction *x) {
+                                                    RLLibraryViewController *me = weakSelf;
+                                                    if (!me)
+                                                        return;
+                                                    NSString *why = nil;
+                                                    BOOL ok       = [game deleteFromDisk:&why];
+                                                    [me.navigationController popToRootViewControllerAnimated:YES];
+                                                    [me reloadGames];
+                                                    if (!ok)
+                                                        [me alert:@"Not deleted" text:why ?: @"Something went wrong." actions:@[]];
+                                                }];
+    [self alert:title
+           text:game.deleteWarning
+        actions:@[ [UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil], del ]];
+}
+
 - (void)gameCellWantsSettings:(RLGameCell *)cell
 {
     NSIndexPath *path = [self.collection indexPathForCell:cell];
@@ -1221,7 +1352,7 @@ typedef NS_ENUM(NSInteger, RLSettingsSection) {
     for (auto &m : game.mods)
         if (m.active && m.txtScripts)
             needsScripts = YES;
-    if (needsScripts && !RLFindNoCase(game.dir, @"Scripts").length) {
+    if (needsScripts && iOS_FindScriptsFolder(RLStd(game.dir)).empty()) {
         __weak RLLibraryViewController *weakSelf = self;
         [self alert:@"Scripts folder missing"
                text:[NSString stringWithFormat:@"A mod you turned on uses scripts. Put the Scripts folder from the RSDKv3 Script Decompilation in "

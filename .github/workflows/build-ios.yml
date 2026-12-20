@@ -160,7 +160,13 @@ jobs:
             7. Script mods also need the **Scripts** folder from RSDKModding/RSDKv3-Script-Decompilation in that game's folder.
             8. If something goes wrong, send log.txt from the game's folder.
 
-            **New in v1.2.0: launcher music.** Tap ♪ in the library to Choose Music (from Files), turn it on or off, set the volume, or remove it.
+            **New in v1.3.0: mods actually load.** The mod loader never matched a single mod file on iOS (it looked for the first "Data/" in the full path, and every iOS app path contains /Containers/Data/Application/). Fixed, plus an ini-reader buffer overflow with long iOS paths.
+            - Mod layout: Games/<game>/mods/<ModFolder>/mod.ini + Data/... ; switch it on in ••• > Mods. A mod unzipped one folder too deep is moved up automatically.
+            - TxtScripts mods (MegAmi's Additions, Time Trax Title Screen, Sonic CD Harmony, ...) need the Scripts folder from RSDKv3-Script-Decompilation in the game folder (Games/<game>/Scripts/Global/...). Data/Scripts or an unzipped RSDKv3-Script-Decompilation-main/Scripts are found too.
+            - Every start writes Games/<game>/mods/modlog.txt: mods ON/off, files each replaces, and every file loaded from a mod or the scripts, or MISSING. The Mods screen shows the last start's summary.
+            - **Delete Game**: long-press a game (or ••• > Delete Game). Deletes the game's whole folder (Data.rsdk, saves, mods, settings, art) after a confirmation. The top-level v1.0 game gets "Remove Game Data" instead (deletes only its Data.rsdk; top-level saves/mods kept).
+
+            **v1.2.0: launcher music.** Tap ♪ in the library to Choose Music (from Files), turn it on or off, set the volume, or remove it.
             Or drop one audio file into On My iPhone > RSDKv3 > Launcher (.ogg, .mp3, .m4a or .wav, e.g. "Main Menu.ogg"; music.ogg/.mp3/.m4a wins if there are several).
             No music is included: use a track you own. Ogg is streamed with libvorbis (long tracks are fine, LOOPSTART/LOOPLENGTH tags are honored);
             the music stops before the game starts. Built in CI only; not yet tested on a device.

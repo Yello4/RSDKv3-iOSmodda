@@ -65,6 +65,7 @@ void PlayVideoFile(char *filePath)
                 Engine.forceFolder   = true;
                 Engine.usingDataFile = false;
                 addPath              = false;
+                ModLogFile("video ", pathLower, pathBuffer);
                 break;
             }
         }

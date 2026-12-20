@@ -219,11 +219,129 @@ static bool LoadModInfo(const std::string &modsDir, const std::string &folder, b
     return true;
 }
 
+static bool IsJunkName(const std::string &n) { return n.empty() || n[0] == '.' || n == "__MACOSX"; }
+
+static bool OnlyJunkLeft(const std::string &dir)
+{
+    for (const std::string &left : ListDir(dir))
+        if (!IsJunkName(left))
+            return false;
+    return true;
+}
+
+static void RemoveTree(const std::string &path)
+{
+    @autoreleasepool {
+        [[NSFileManager defaultManager] removeItemAtPath:[NSString stringWithUTF8String:path.c_str()] error:nil];
+    }
+}
+
+// Unzipping in the Files app often leaves a mod one folder too deep: mods/megamisadditions_65bc4/MegAmisAdditions/mod.ini.
+// The engine only looks at mods/<folder>/mod.ini, so move such mods up one level (also handles packs of several mods).
+static void FixNestedMods(const std::string &modsDir)
+{
+    for (const std::string &entry : ListDir(modsDir)) {
+        if (IsJunkName(entry))
+            continue;
+        std::string dir = modsDir + "/" + entry;
+        if (!IsDir(dir) || !iOS_FindNoCase(dir, "mod.ini").empty())
+            continue;
+
+        std::vector<std::string> inner;
+        for (const std::string &sub : ListDir(dir))
+            if (!IsJunkName(sub) && IsDir(dir + "/" + sub) && !iOS_FindNoCase(dir + "/" + sub, "mod.ini").empty())
+                inner.push_back(sub);
+        if (inner.empty())
+            continue;
+
+        // mods/X/X/mod.ini: move the wrapper out of the way first
+        std::string from = dir;
+        bool sameName    = false;
+        for (auto &sub : inner)
+            if (Lower(sub) == Lower(entry))
+                sameName = true;
+        if (sameName) {
+            from = modsDir + "/.unpacking-" + entry;
+            if (rename(dir.c_str(), from.c_str()) != 0)
+                continue;
+        }
+        for (auto &sub : inner) {
+            std::string target = modsDir + "/" + sub;
+            if (!iOS_FindNoCase(modsDir, sub).empty()) {
+                NSLog(@"[RSDKv3] mods/%s/%s: mods/%s already exists, left in place", entry.c_str(), sub.c_str(), sub.c_str());
+                continue;
+            }
+            if (rename((from + "/" + sub).c_str(), target.c_str()) == 0)
+                NSLog(@"[RSDKv3] moved nested mod mods/%s/%s up to mods/%s", entry.c_str(), sub.c_str(), sub.c_str());
+        }
+        if (OnlyJunkLeft(from))
+            RemoveTree(from);
+        else if (sameName)
+            rename(from.c_str(), dir.c_str());
+    }
+}
+
+std::string iOS_FindScriptsFolder(const std::string &root)
+{
+    // a usable decompiled Scripts folder has Global/ in it (the game's own Data/Scripts holds only ByteCode/)
+    auto usable = [](const std::string &dir) { return IsDir(dir) && !iOS_FindNoCase(dir, "Global").empty(); };
+
+    std::string top = iOS_FindNoCase(root, "Scripts");
+    if (!top.empty() && usable(root + "/" + top))
+        return top;
+    for (const std::string &entry : ListDir(root)) {
+        std::string l = Lower(entry);
+        if (IsJunkName(entry) || l == "mods" || l == "saves" || !IsDir(root + "/" + entry))
+            continue;
+        std::string sub = iOS_FindNoCase(root + "/" + entry, "Scripts");
+        if (!sub.empty() && usable(root + "/" + entry + "/" + sub))
+            return entry + "/" + sub;
+    }
+    return "";
+}
+
+std::string iOS_LastModRun(const std::string &modsDir)
+{
+    std::string name = iOS_FindNoCase(modsDir, "modlog.txt");
+    if (name.empty())
+        return "";
+    FILE *f = fopen((modsDir + "/" + name).c_str(), "r");
+    if (!f)
+        return "";
+    std::string summary;
+    int modFiles = 0, scripts = 0, missing = 0;
+    char buf[0x400];
+    while (fgets(buf, sizeof(buf), f)) {
+        std::string line = buf;
+        if (line.rfind("SUMMARY: ", 0) == 0)
+            summary = Trim(line.substr(9));
+        else if (line.rfind("mod ", 0) == 0)
+            ++modFiles;
+        else if (line.rfind("script ", 0) == 0)
+            ++scripts;
+        else if (line.rfind("MISSING ", 0) == 0)
+            ++missing;
+    }
+    fclose(f);
+    if (summary.empty())
+        return "";
+    char tail[0x100];
+    snprintf(tail, sizeof(tail), "; used %d mod files and %d loose scripts", modFiles, scripts);
+    std::string out = summary + tail;
+    if (missing) {
+        snprintf(tail, sizeof(tail), "; %d files MISSING", missing);
+        out += tail;
+    }
+    return out;
+}
+
 std::vector<IOSMod> iOS_ScanMods(const std::string &modsDir)
 {
     std::vector<IOSMod> mods;
     if (!IsDir(modsDir))
         return mods;
+
+    FixNestedMods(modsDir);
 
     std::string cfgName = iOS_FindNoCase(modsDir, "modconfig.ini");
     if (!cfgName.empty()) {
@@ -239,7 +357,7 @@ std::vector<IOSMod> iOS_ScanMods(const std::string &modsDir)
         for (auto &m : mods)
             if (m.folder == entry)
                 known = true;
-        if (known)
+        if (known || IsJunkName(entry))
             continue;
         IOSMod mod;
         if (LoadModInfo(modsDir, entry, false, &mod))
@@ -281,11 +399,37 @@ static void WriteHelpFile()
     fprintf(f, "  A Data.rsdk at the top of this folder (older setups) shows up as a game too.\n\n");
     fprintf(f, "EACH GAME FOLDER\n");
     fprintf(f, "  Data.rsdk      the game data (or a Data folder)\n");
-    fprintf(f, "  mods/          that game's mods, one folder each (mods/MyMod/mod.ini + mods/MyMod/Data/...)\n");
+    fprintf(f, "  mods/          that game's mods, one folder each (see MODS below)\n");
     fprintf(f, "  saves/         that game's saves (the top-level game keeps its saves next to its Data.rsdk)\n");
-    fprintf(f, "  Scripts/       decompiled scripts, only for script mods (github.com/RSDKModding/RSDKv3-Script-Decompilation)\n");
+    fprintf(f, "  Scripts/       decompiled scripts, only for script mods (see MODS below)\n");
     fprintf(f, "  settings.ini, log.txt\n");
     fprintf(f, "  game.json, icon.png, banner.png, logo.png   library name and art (change them in the app with the ... button)\n\n");
+    fprintf(f, "MODS (Sonic CD decomp mods, e.g. from GameBanana)\n");
+    fprintf(f, "  1. Unzip the mod. Put its folder in Games/<game>/mods so mod.ini sits directly inside it:\n");
+    fprintf(f, "       Games/Sonic CD/mods/MegAmisAdditions/mod.ini\n");
+    fprintf(f, "       Games/Sonic CD/mods/MegAmisAdditions/Data/Scripts/...   Data/Sprites/...   (Data/ = files it replaces)\n");
+    fprintf(f, "     A mod unzipped one folder too deep (mods/megamisadditions_65bc4/MegAmisAdditions/mod.ini)\n");
+    fprintf(f, "     is moved up automatically the next time the library opens.\n");
+    fprintf(f, "  2. In the library tap ... on the game > Mods and switch the mod on. New mods start switched OFF.\n");
+    fprintf(f, "     The switches are saved in mods/modconfig.ini; mods higher in the list win when two replace the same file.\n");
+    fprintf(f, "  3. Mods with TxtScripts=true in mod.ini (most Sonic CD mods, incl. MegAmi's Additions, Time Trax Title\n");
+    fprintf(f, "     Screen, Sonic CD Harmony) run the game from text scripts instead of the game's own bytecode. The mod only\n");
+    fprintf(f, "     ships the scripts it changes, so ALL the other scripts must come from the decompiled scripts:\n");
+    fprintf(f, "       - download github.com/RSDKModding/RSDKv3-Script-Decompilation (Code > Download ZIP)\n");
+    fprintf(f, "       - copy its Scripts folder into the game's folder, next to Data.rsdk:\n");
+    fprintf(f, "           Games/Sonic CD/Scripts/Global/StageSetup.txt  (Scripts/Global, Scripts/Players, Scripts/R1 ...)\n");
+    fprintf(f, "         (Games/Sonic CD/Data/Scripts/... or the unzipped RSDKv3-Script-Decompilation-main/Scripts work too)\n");
+    fprintf(f, "     Do not put the decompiled Scripts inside a mod's folder. No extra setting is needed: TxtScripts in\n");
+    fprintf(f, "     the mod's mod.ini turns text scripts on by itself while the mod is on.\n");
+    fprintf(f, "  4. Play. Then open Games/<game>/mods/modlog.txt: it lists every mod (ON/off), how many files each\n");
+    fprintf(f, "     replaces, where the scripts were found, and every file that was loaded from a mod ('mod'),\n");
+    fprintf(f, "     from the decompiled scripts ('script') or could not be found ('MISSING'). The Mods screen shows a\n");
+    fprintf(f, "     one-line summary of the last start.\n\n");
+    fprintf(f, "DELETING A GAME\n");
+    fprintf(f, "  Long-press a game in the library (or open ... > Delete Game) and confirm. This deletes the whole\n");
+    fprintf(f, "  Games/<game> folder: its Data.rsdk, saves, mods, settings and custom art. It can't be undone.\n");
+    fprintf(f, "  For a Data.rsdk kept at the top of this folder (older setups) the button is 'Remove Game Data': it\n");
+    fprintf(f, "  deletes only that Data.rsdk; the saves, settings.ini and mods at the top level are kept.\n\n");
     fprintf(f, "LAUNCHER MUSIC\n");
     fprintf(f, "  The library can loop your own background music. Tap the music button (top left) in the library:\n");
     fprintf(f, "  Choose Music (pick a file from Files), Music on/off, Volume, Remove Music.\n");
@@ -381,9 +525,21 @@ bool iOS_PrepareLaunch(void)
     LogLine("[iOS] %d mods found", (int)mods.size());
     if (!mods.empty())
         iOS_SaveModConfig(GamePath("mods"), mods); // keep new folders listed so the engine and the dev menu agree
-    for (auto &m : mods)
+    bool wantsScripts = false;
+    for (auto &m : mods) {
         if (m.active)
-            LogLine("[iOS] active mod: %s (%s)", m.name.c_str(), m.folder.c_str());
+            LogLine("[iOS] active mod: %s (%s)%s", m.name.c_str(), m.folder.c_str(), m.txtScripts ? " [TxtScripts]" : "");
+        if (m.active && m.txtScripts)
+            wantsScripts = true;
+    }
+    if (wantsScripts) {
+        std::string scripts = iOS_FindScriptsFolder(g_root);
+        if (scripts.empty())
+            LogLine("[iOS] WARNING: a mod uses text scripts but there is no Scripts folder (with Global/ inside) in the game folder");
+        else
+            LogLine("[iOS] decompiled scripts: %s", scripts.c_str());
+    }
+    LogLine("[iOS] mod loader details: mods/modlog.txt");
 
     @autoreleasepool {
         dispatch_block_t keepAwake = ^{ [UIApplication sharedApplication].idleTimerDisabled = YES; };

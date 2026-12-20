@@ -16,28 +16,31 @@ int strncmp(char const *a, char const *b)
 IniParser::IniParser(const char *filename, bool addPath)
 {
     items.clear();
-    char buf[0x100];
+    // Buffers sized for absolute iOS sandbox paths (/var/mobile/Containers/Data/Application/<id>/Documents/Games/...)
+    // and long mod.ini lines (Description=...). Both used to overflow: the path buffer was 0x80 bytes and lines were
+    // read into a 0x100 buffer with no bounds check.
+    char buf[0x400];
     char section[0x40];
     bool hasSection = false;
     char key[0x100];
     char value[0x100];
 
-    char pathBuffer[0x80];
+    char pathBuffer[0x400];
 
     if (addPath) {
 #if RETRO_PLATFORM == RETRO_UWP
         if (!usingCWD)
-            sprintf(pathBuffer, "%s/%s", getResourcesPath(), filename);
+            snprintf(pathBuffer, sizeof(pathBuffer), "%s/%s", getResourcesPath(), filename);
         else
-            sprintf(pathBuffer, "%s", filename);
+            snprintf(pathBuffer, sizeof(pathBuffer), "%s", filename);
 #elif RETRO_PLATFORM == RETRO_OSX
-        sprintf(pathBuffer, "%s/%s", gamePath, filename);
+        snprintf(pathBuffer, sizeof(pathBuffer), "%s/%s", gamePath, filename);
 #else
-        sprintf(pathBuffer, "%s", filename);
+        snprintf(pathBuffer, sizeof(pathBuffer), "%s", filename);
 #endif
     }
     else {
-        sprintf(pathBuffer, "%s", filename);
+        snprintf(pathBuffer, sizeof(pathBuffer), "%s", filename);
     }
 
     FileIO *f;
@@ -51,32 +54,47 @@ IniParser::IniParser(const char *filename, bool addPath)
         int ret    = 0;
         int strLen = 0;
         while (true) {
-            ret  = (int)fRead(&buf[strLen++], sizeof(byte), 1, f);
-            flag = ret == 0;
-            if (ret == 0) {
-                strLen--;
+            char c = 0;
+            ret    = (int)fRead(&c, sizeof(byte), 1, f);
+            flag   = ret == 0;
+            if (ret == 0)
                 break;
-            }
-            if (buf[strLen - 1] == '\n')
+            if (strLen < (int)sizeof(buf) - 1) // overlong lines are cut, not overflowed
+                buf[strLen++] = c;
+            if (c == '\n')
                 break;
         }
         buf[strLen] = 0;
-        if (buf[0] == '#')
+        // skip a UTF-8 BOM (Notepad likes to add one)
+        char *line = buf;
+        if ((byte)line[0] == 0xEF && (byte)line[1] == 0xBB && (byte)line[2] == 0xBF)
+            line += 3;
+        if (line[0] == '#' || line[0] == ';') {
+            if (flag)
+                break;
             continue;
+        }
 
-        if (sscanf(buf, "[%[^][]]", section) == 1) {
+        if (sscanf(line, "[%63[^][]]", section) == 1) {
             hasSection = true;
         }
-        else if (sscanf(buf, "%[^;=]= %[^\t\r\n]", key, value) == 2 || sscanf(buf, "%[^;=]=%[^\t\r\n]", key, value) == 2
-                 || sscanf(buf, "%[^;=] = %[^\t\r\n]", key, value) == 2 || sscanf(buf, "%[^;=] =%[^\t\r\n]", key, value) == 2) {
+        else if (sscanf(line, "%255[^;=]= %255[^\t\r\n]", key, value) == 2 || sscanf(line, "%255[^;=]=%255[^\t\r\n]", key, value) == 2
+                 || sscanf(line, "%255[^;=] = %255[^\t\r\n]", key, value) == 2 || sscanf(line, "%255[^;=] =%255[^\t\r\n]", key, value) == 2) {
+            // "Name = x": drop the spaces around the key
+            int kStart = 0;
+            while (key[kStart] == ' ' || key[kStart] == '\t') ++kStart;
+            int kEnd = (int)strlen(key);
+            while (kEnd > kStart && (key[kEnd - 1] == ' ' || key[kEnd - 1] == '\t')) --kEnd;
+            key[kEnd] = 0;
+
             ConfigItem item;
             if (hasSection)
-                sprintf(item.section, "%s", section);
+                snprintf(item.section, sizeof(item.section), "%s", section);
             else
-                sprintf(item.section, "");
+                snprintf(item.section, sizeof(item.section), "%s", "");
 
-            sprintf(item.key, "%s", key);
-            sprintf(item.value, "%s", value);
+            snprintf(item.key, sizeof(item.key), "%s", key + kStart);
+            snprintf(item.value, sizeof(item.value), "%s", value);
             item.hasSection = hasSection;
             items.push_back(item);
         }
@@ -265,22 +283,22 @@ int IniParser::SetComment(const char *section, const char *key, const char *comm
 
 void IniParser::Write(const char *filename, bool addPath)
 {
-    char pathBuffer[0x80];
+    char pathBuffer[0x400];
 
     if (addPath) {
 #if RETRO_PLATFORM == RETRO_UWP
         if (!usingCWD)
-            sprintf(pathBuffer, "%s/%s", getResourcesPath(), filename);
+            snprintf(pathBuffer, sizeof(pathBuffer), "%s/%s", getResourcesPath(), filename);
         else
-            sprintf(pathBuffer, "%s", filename);
+            snprintf(pathBuffer, sizeof(pathBuffer), "%s", filename);
 #elif RETRO_PLATFORM == RETRO_OSX
-        sprintf(pathBuffer, "%s/%s", gamePath, filename);
+        snprintf(pathBuffer, sizeof(pathBuffer), "%s/%s", gamePath, filename);
 #else
-        sprintf(pathBuffer, "%s", filename);
+        snprintf(pathBuffer, sizeof(pathBuffer), "%s", filename);
 #endif
     }
     else {
-        sprintf(pathBuffer, "%s", filename);
+        snprintf(pathBuffer, sizeof(pathBuffer), "%s", filename);
     }
 
     FileIO *f;

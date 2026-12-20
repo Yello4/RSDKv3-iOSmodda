@@ -3,6 +3,7 @@
 
 #if RETRO_USE_MOD_LOADER
 #include <string>
+#include <vector>
 #include <map>
 #include <unordered_map>
 #include <tinyxml2.h>
@@ -22,6 +23,9 @@ struct ModInfo {
     bool disableSaveIniOverride;
     std::string savePath;
     bool active;
+    int dataFileCount   = 0;
+    int scriptFileCount = 0;
+    int videoFileCount  = 0;
 };
 
 extern std::vector<ModInfo> modList;
@@ -48,6 +52,15 @@ void ScanModFolder(ModInfo *info);
 void SaveMods();
 
 int OpenModMenu();
+
+// mods/modlog.txt (written on iOS only; no-ops elsewhere)
+void ModLog(const char *fmt, ...);
+void ModLogFile(const char *kind, const char *request, const char *path);
+
+// Loose text scripts: the folders (relative to the game folder) searched for "Data/Scripts/<path>" when text
+// scripts are on and no active mod has the file. "Scripts/" first, like upstream.
+extern std::vector<std::string> txtScriptRoots;
+std::string FindTxtScript(const std::string &scriptPath);
 
 void RefreshEngine();
 

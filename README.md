@@ -14,6 +14,7 @@ The library shows at every app start, before the engine boots. Each game is a ca
 * Tap a card to play that game.
 * Tap **•••** on a card to rename it, pick its icon / banner / logo from Photos or Files (or go back to the generated art), and turn its mods on or off.
 * Everything is stored in the game's folder: `game.json` (name + settings such as last played), `icon.png`, `banner.png`, `logo.png`.
+* **Delete Game** (v1.3.0): long-press a card (or **•••** > Delete Game) and confirm. It deletes the whole `Games/<Game Name>/` folder: Data.rsdk, saves, mods, settings and custom art. For the top-level v1.0 game the action is **Remove Game Data** instead: it deletes only that `Data.rsdk` (or `Data` folder) and keeps the top-level saves, settings.ini and mods.
 
 ### Per-game folders
 ```
@@ -25,6 +26,25 @@ Games/<Game Name>/
   settings.ini, log.txt, game.json, icon.png, banner.png, logo.png
 ```
 Games never share saves, settings or mods. Set `DevMenu=true` in a game's settings.ini for the dev menu. File names are matched case-insensitively, so mods made on Windows work.
+
+### Mods
+```
+Games/Sonic CD/
+  Data.rsdk
+  Scripts/                         <- Scripts folder from RSDKv3-Script-Decompilation (Scripts/Global, Scripts/R1, ...)
+  mods/
+    modconfig.ini                  <- written by the library's Mods switches
+    modlog.txt                     <- written by the engine at every start (what loaded)
+    MegAmisAdditions/
+      mod.ini
+      Data/Scripts/... Data/Sprites/... Data/Game/game.xml
+```
+1. Unzip each mod so `mods/<ModFolder>/mod.ini` exists (a mod unzipped one folder too deep is moved up automatically).
+2. Library > **•••** > **Mods**: switch it on (new mods start off).
+3. Mods with `TxtScripts=true` (almost every Sonic CD script mod) load *all* scripts as text, but ship only the ones they change. Copy the `Scripts` folder of [RSDKv3-Script-Decompilation](https://github.com/RSDKModding/RSDKv3-Script-Decompilation) into the game's folder next to `Data.rsdk` (`Data/Scripts/` or an unzipped `RSDKv3-Script-Decompilation-main/Scripts/` are found too). No settings.ini change is needed.
+4. After playing, `mods/modlog.txt` lists each mod (ON/off, files it replaces), where the scripts were found, and every file loaded from a mod (`mod`), from the decompiled scripts (`script`) or not found (`MISSING`). The Mods screen shows a summary of the last start.
+
+v1.3.0 fixed mods never loading on iOS: the mod loader built its file table by searching the full path for the first `Data/`, and every iOS app path contains `/Containers/Data/Application/`, so no mod file was ever matched. It also fixed a path buffer overflow in the ini reader with long iOS paths.
 
 ### Launcher music
 The library can loop your own background music; **no music is included** (use a track you own).

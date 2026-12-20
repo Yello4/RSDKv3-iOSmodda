@@ -130,13 +130,19 @@ bool LoadFile(const char *filePath, FileInfo *fileInfo)
         if (modList[m].active) {
             std::map<std::string, std::string>::const_iterator iter = modList[m].fileMap.find(pathLower);
             if (iter != modList[m].fileMap.cend()) {
-                StrCopy(filePathBuf, iter->second.c_str());
-                Engine.forceFolder   = true;
-                Engine.usingDataFile = false;
-                fileInfo->isMod      = true;
-                isModdedFile         = true;
-                addPath              = false;
-                break;
+                if (iter->second.size() >= sizeof(filePathBuf)) {
+                    ModLog("SKIPPED (path too long) %s <- %s", filePath, iter->second.c_str());
+                }
+                else {
+                    StrCopy(filePathBuf, iter->second.c_str());
+                    Engine.forceFolder   = true;
+                    Engine.usingDataFile = false;
+                    fileInfo->isMod      = true;
+                    isModdedFile         = true;
+                    addPath              = false;
+                    ModLogFile("mod   ", filePath, filePathBuf);
+                    break;
+                }
             }
         }
         if (activeMod != -1)
@@ -153,7 +159,17 @@ bool LoadFile(const char *filePath, FileInfo *fileInfo)
             addPath              = true;
             std::string fStr     = std::string(filePathBuf);
             fStr.erase(fStr.begin(), fStr.begin() + 5); // remove "Data/"
+#if RETRO_PLATFORM == RETRO_iOS
+            // upstream only looks in <game>/Scripts; also find Data/Scripts, scripts/ and <folder>/Scripts (see txtScriptRoots)
+            std::string found = FindTxtScript(fStr.substr(8)); // drop "Scripts/"
+            if (!found.empty() && found.size() < sizeof(filePathBuf))
+                fStr = found;
             StrCopy(filePathBuf, fStr.c_str());
+            if (!found.empty())
+                ModLogFile("script", filePath, filePathBuf);
+#else
+            StrCopy(filePathBuf, fStr.c_str());
+#endif
         }
     }
 #endif
@@ -202,6 +218,10 @@ bool LoadFile(const char *filePath, FileInfo *fileInfo)
         cFileHandle = fOpen(fileInfo->fileName, "rb");
         if (!cFileHandle) {
             PrintLog("Couldn't load file '%s'", filePathBuf);
+#if RETRO_USE_MOD_LOADER
+            if (isModdedFile)
+                ModLogFile("MISSING", filePath, filePathBuf);
+#endif
             return false;
         }
 
